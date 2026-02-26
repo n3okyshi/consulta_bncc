@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Consulta BNCC - Planner do Professor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: { primary: '#0f172a' }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        .fade-in {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .animate-slideIn {
+            animation: slideIn 0.3s ease-out forwards;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        #toast-container {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        .toast {
+            background: white;
+            border-radius: 8px;
+            padding: 12px 20px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 14px;
+            font-weight: 500;
+            border-left: 4px solid #10b981;
+            pointer-events: auto;
+            animation: slideDown 0.3s ease-out forwards;
+        }
+
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+
+<body class="h-screen w-full flex flex-col p-2 md:p-6 overflow-hidden box-border">
+    <div id="toast-container"></div>
+    <main
+        class="bg-white border border-slate-200 rounded-3xl shadow-xl flex-1 flex flex-col overflow-hidden w-full max-w-7xl mx-auto">
+        <div id="bncc-app-container" class="h-full w-full p-4 md:p-6">
+        </div>
+    </main>
+    <script>
+        const utils = {
+            escapeHTML: (str) => {
+                if (!str) return '';
+                return str.replace(/[&<>'"]/g, tag => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+                }[tag]));
+            },
+            showToast: (message, type = 'success') => {
+                const container = document.getElementById('toast-container');
+                const toast = document.createElement('div');
+                toast.className = `toast`;
+                toast.style.borderLeftColor = type === 'success' ? '#10b981' : (type === 'error' ? '#ef4444' : '#f59e0b');
+                const icon = type === 'success' ? '<i class="fas fa-check-circle text-emerald-500"></i>' :
+                    (type === 'error' ? '<i class="fas fa-times-circle text-red-500"></i>' : '<i class="fas fa-exclamation-circle text-amber-500"></i>');
+                toast.innerHTML = `${icon} <span class="text-slate-700">${message}</span>`;
+                container.appendChild(toast);
+                setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 300); }, 3000);
+            }
+        };
+        const bnccApp = {
+            dataCache: {},
+            bancoCompleto: [],
+            estaCarregandoBanco: false,
+            filtrosVisiveisMobile: false,
+            _getCor(componente) {
+                const cores = {
+                    'Matemática': '#ef4444', 'Língua Portuguesa': '#3b82f6', 'Ciências': '#10b981',
+                    'História': '#f59e0b', 'Geografia': '#8b5cf6', 'Língua Inglesa': '#ec4899',
+                    'Arte': '#06b6d4', 'Educação Física': '#f97316'
+                };
+                return cores[componente] || '#64748b';
+            },
+            async init() {
+                const container = document.getElementById('bncc-app-container');
+                container.innerHTML = this.getTemplate();
+                await this.garantirBancoCompleto();
+            },
+            getTemplate() {
+                return `
+                    <div class="fade-in flex flex-col h-full overflow-hidden relative">
+                        <div class="mb-4 border-b border-slate-100 pb-4 shrink-0 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                            <div>
+                                <h3 class="font-black text-slate-800 text-2xl flex items-center gap-3">
+                                    <div class="bg-primary text-white w-10 h-10 rounded-xl flex items-center justify-center shadow-md">
+                                        <i class="fas fa-book-open"></i>
+                                    </div>
+                                    Consulta Rápida BNCC
+                                </h3>
+                                <p class="text-sm text-slate-500 mt-1">Busque habilidades, códigos e competências para seus planos de aula.</p>
+                            </div>
+                            <div class="flex items-center gap-3 w-full md:w-auto">
+                                <div class="relative w-full md:w-96 group">
+                                    <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary transition-colors"></i>
+                                    <input type="text" id="bncc-busca-global" 
+                                        oninput="bnccApp.executarBuscaRapida(this.value)"
+                                        placeholder="Busca global (ex: Frações, Verbos...)" 
+                                        class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm outline-none focus:bg-white focus:border-primary focus:ring-4 focus:ring-primary/10 transition-all shadow-sm">
+                                </div>
+                                <button onclick="bnccApp.toggleFiltrosMobile()" class="lg:hidden bg-slate-100 text-slate-700 px-4 py-3 rounded-2xl hover:bg-slate-200 transition shadow-sm">
+                                    <i class="fas fa-filter"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex flex-1 overflow-hidden gap-6 relative">
+                            <aside id="bncc-sidebar" class="hidden lg:flex w-full lg:w-72 shrink-0 bg-white border border-slate-200 rounded-2xl flex-col h-full absolute lg:relative z-20 shadow-2xl lg:shadow-none">
+                                <div class="p-5 flex-1 overflow-y-auto custom-scrollbar space-y-5">
+                                    <div class="flex justify-between items-center lg:hidden mb-2 pb-2 border-b border-slate-50">
+                                        <h4 class="font-bold text-slate-700">Filtros Avançados</h4>
+                                        <button onclick="bnccApp.toggleFiltrosMobile()" class="text-slate-400 bg-slate-50 p-2 rounded-full w-8 h-8 flex items-center justify-center">
+                                            <i class="fas fa-times"></i>
+                                        </button>
+                                    </div>
+                                    <div>
+                                        <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block tracking-widest">Nível de Ensino</label>
+                                        <select id="bncc-nivel" onchange="bnccApp.updateFiltros(this.value)" class="w-full border border-slate-200 p-3 rounded-xl text-sm font-medium text-slate-700 outline-none focus:border-primary bg-white transition-colors cursor-pointer">
+                                            <option value="">Selecione o nível...</option>
+                                            <option value="Educação Infantil">Educação Infantil</option>
+                                            <option value="Ensino Fundamental">Ensino Fundamental</option>
+                                            <option value="Ensino Médio">Ensino Médio</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block tracking-widest">Componente</label>
+                                        <select id="bncc-componente" onchange="bnccApp.updateEixos()" disabled class="w-full border border-slate-200 p-3 rounded-xl text-sm font-medium outline-none focus:border-primary bg-slate-50 disabled:opacity-50 cursor-pointer">
+                                            <option value="">Aguardando nível...</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block tracking-widest">Eixo Temático</label>
+                                        <select id="bncc-eixo" disabled class="w-full border border-slate-200 p-3 rounded-xl text-sm font-medium outline-none focus:border-primary bg-slate-50 disabled:opacity-50 cursor-pointer">
+                                            <option value="">Todos os Eixos</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block tracking-widest">Ano / Faixa Etária</label>
+                                        <select id="bncc-ano" disabled class="w-full border border-slate-200 p-3 rounded-xl text-sm font-medium outline-none focus:border-primary bg-slate-50 disabled:opacity-50 cursor-pointer">
+                                            <option value="">Todos</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="p-5 border-t border-slate-100 bg-slate-50 rounded-b-2xl flex flex-col gap-3">
+                                    <button onclick="bnccApp.pesquisar()" class="w-full bg-primary text-white py-3 rounded-xl font-bold shadow-md hover:bg-slate-800 flex items-center justify-center gap-2 transition-all hover:scale-[1.02]">
+                                        <i class="fas fa-search"></i> Aplicar Filtros
+                                    </button>
+                                    <button onclick="bnccApp.limparFiltros()" class="w-full text-slate-500 text-xs font-bold hover:text-slate-800 py-2 transition-colors">
+                                        Limpar Filtros
+                                    </button>
+                                </div>
+                            </aside>
+                            <div class="flex-1 bg-slate-50/50 rounded-2xl border border-slate-200 relative flex flex-col h-full overflow-hidden">
+                                <div id="bncc-resultados" class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-4">
+                                    <div class="h-full flex flex-col items-center justify-center text-slate-400 py-20">
+                                        <div class="w-24 h-24 bg-white border border-slate-200 rounded-full flex items-center justify-center mb-6 shadow-sm">
+                                            <i class="fas fa-book-reader text-4xl text-slate-300"></i>
+                                        </div>
+                                        <h4 class="text-slate-700 font-bold text-xl mb-2">Pronto para pesquisar!</h4>
+                                        <p class="text-sm max-w-sm text-center leading-relaxed">
+                                            Selecione os filtros ao lado ou digite um termo na barra de pesquisa acima para encontrar as habilidades da BNCC.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            },
+            async garantirBancoCompleto() {
+                if (this.bancoCompleto.length > 0 || this.estaCarregandoBanco) return;
+                this.estaCarregandoBanco = true;
+                try {
+                    const niveis = ["Educação Infantil", "Ensino Fundamental", "Ensino Médio"];
+                    const arquivos = ["bncc_infantil.json", "bncc_fundamental.json", "bncc_medio.json"];
+                    const promises = arquivos.map(async (path, i) => {
+                        try {
+                            const res = await fetch(path);
+                            if (!res.ok) throw new Error("File not found");
+                            const json = await res.json();
+                            this.dataCache[niveis[i]] = json;
+                            return this._normalizarDados(json, niveis[i]);
+                        } catch (err) {
+                            console.warn(`Não foi possível carregar ${path}. Você está rodando em um servidor local?`);
+                            return [];
+                        }
+                    });
+                    const arrays = await Promise.all(promises);
+                    this.bancoCompleto = arrays.flat();
+                    if (this.bancoCompleto.length === 0) {
+                        utils.showToast("Os dados da BNCC não foram encontrados. Use um servidor local (Live Server).", "warning");
+                    }
+                } finally {
+                    this.estaCarregandoBanco = false;
+                }
+            },
+            _normalizarDados(json, nivel) {
+                let lista = [];
+                if (!json) return lista;
+                const extractMainArray = (data) => Array.isArray(data) ? data : Object.values(data).find(Array.isArray) || [];
+                const jsonData = extractMainArray(json);
+                if (nivel === "Educação Infantil") {
+                    const campos = json.campos_experiencia || json.componentes || jsonData;
+                    campos.forEach(campo => {
+                        (campo.faixas_etarias || []).forEach(faixa => {
+                            (faixa.objetivos || []).forEach(obj => {
+                                lista.push({
+                                    codigo: obj.codigo, descricao: obj.descricao, componente: campo.nome,
+                                    eixo: "Campo de Experiência", ano: faixa.grupo, objeto_conhecimento: null,
+                                    cor: this._getCor(campo.nome)
+                                });
+                            });
+                        });
+                    });
+                } else if (nivel === "Ensino Fundamental") {
+                    const comps = json.componentes || jsonData;
+                    comps.forEach(comp => {
+                        (comp.unidades_tematicas || comp.eixos_tematicos || []).forEach(grupo => {
+                            (grupo.anos || []).forEach(anoObj => {
+                                (anoObj.habilidades || []).forEach(hab => {
+                                    lista.push({
+                                        codigo: hab.codigo, descricao: hab.descricao, componente: comp.nome,
+                                        eixo: grupo.nome, ano: anoObj.ano, objeto_conhecimento: hab.objetos_de_conhecimento,
+                                        cor: this._getCor(comp.nome)
+                                    });
+                                });
+                            });
+                        });
+                    });
+                } else if (nivel === "Ensino Médio") {
+                    const comps = json.componentes || jsonData;
+                    comps.forEach(comp => {
+                        (comp.areas_conhecimento || []).forEach(area => {
+                            (area.anos || []).forEach(anoObj => {
+                                (anoObj.habilidades || []).forEach(hab => {
+                                    lista.push({
+                                        codigo: hab.codigo, descricao: hab.descricao, componente: comp.nome,
+                                        eixo: area.nome, ano: anoObj.ano, objeto_conhecimento: hab.objetos_de_conhecimento,
+                                        cor: this._getCor(comp.nome) || this._getCor(area.nome)
+                                    });
+                                });
+                            });
+                        });
+                    });
+                }
+                return lista;
+            },
+            async executarBuscaRapida(valor) {
+                if (valor.length < 3) return;
+                await this.garantirBancoCompleto();
+                const normalizar = (str) => str ? str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() : "";
+                const termo = normalizar(valor);
+                const resultados = this.bancoCompleto.filter(h =>
+                    normalizar(h.codigo).includes(termo) || normalizar(h.descricao).includes(termo) ||
+                    normalizar(h.componente).includes(termo) || (h.objeto_conhecimento && normalizar(h.objeto_conhecimento).includes(termo))
+                ).slice(0, 100);
+                resultados.sort((a, b) => a.codigo.localeCompare(b.codigo, undefined, { numeric: true, sensitivity: 'base' }));
+                this.renderCards(resultados);
+            },
+            async updateFiltros(nivel) {
+                const compSelect = document.getElementById('bncc-componente');
+                const eixoSelect = document.getElementById('bncc-eixo');
+                const anoSelect = document.getElementById('bncc-ano');
+                if (!nivel) {
+                    compSelect.innerHTML = '<option value="">Aguardando nível...</option>'; compSelect.disabled = true;
+                    eixoSelect.innerHTML = '<option value="">Todos os Eixos</option>'; eixoSelect.disabled = true;
+                    anoSelect.innerHTML = '<option value="">Todos</option>'; anoSelect.disabled = true;
+                    return;
+                }
+                await this.garantirBancoCompleto();
+                const dadosBase = this.dataCache[nivel];
+                if (!dadosBase) {
+                    utils.showToast("Dados deste nível não carregados.", "error");
+                    return;
+                }
+                const anos = nivel === "Educação Infantil" ? ["Bebês", "Crianças bem pequenas", "Crianças pequenas"] :
+                    nivel === "Ensino Fundamental" ? ["1º Ano", "2º Ano", "3º Ano", "4º Ano", "5º Ano", "6º Ano", "7º Ano", "8º Ano", "9º Ano"] :
+                        ["1ª Série", "2ª Série", "3ª Série"];
+                const list = nivel === "Educação Infantil" ? (dadosBase.campos_experiencia || dadosBase.componentes || dadosBase) : (dadosBase.componentes || dadosBase);
+                const listaComponentes = (Array.isArray(list) ? list : []).map(c => c.nome).filter(Boolean);
+                compSelect.innerHTML = `<option value="Todos">Todos</option>` + listaComponentes.map(c => `<option value="${utils.escapeHTML(c)}">${utils.escapeHTML(c)}</option>`).join('');
+                compSelect.disabled = false; compSelect.classList.replace('bg-slate-50', 'bg-white');
+                anoSelect.innerHTML = `<option value="Todas">Todos</option>` + anos.map(a => `<option value="${utils.escapeHTML(a)}">${utils.escapeHTML(a)}</option>`).join('');
+                anoSelect.disabled = false; anoSelect.classList.replace('bg-slate-50', 'bg-white');
+                eixoSelect.innerHTML = '<option value="">Todos os Eixos</option>';
+                eixoSelect.disabled = true; eixoSelect.classList.replace('bg-white', 'bg-slate-50');
+            },
+            updateEixos() {
+                const nivel = document.getElementById('bncc-nivel').value;
+                const compSelecionado = document.getElementById('bncc-componente').value;
+                const eixoSelect = document.getElementById('bncc-eixo');
+                eixoSelect.innerHTML = '<option value="">Todos os Eixos</option>';
+                if (!compSelecionado || compSelecionado === "Todos" || nivel === "Educação Infantil") {
+                    eixoSelect.disabled = true; eixoSelect.classList.replace('bg-white', 'bg-slate-50');
+                    return;
+                }
+                const dados = this.dataCache[nivel];
+                const comps = dados.componentes || (Array.isArray(dados) ? dados : []);
+                const compObj = comps.find(c => c.nome === compSelecionado);
+                const listaEixos = compObj ? (compObj.unidades_tematicas || compObj.eixos_tematicos || compObj.areas_conhecimento || []) : [];
+                const eixosEncontrados = listaEixos.map(e => e.nome);
+                if (eixosEncontrados.length > 0) {
+                    eixoSelect.innerHTML = `<option value="">Todos os Eixos</option>` + eixosEncontrados.map(e => `<option value="${utils.escapeHTML(e)}">${utils.escapeHTML(e)}</option>`).join('');
+                    eixoSelect.disabled = false; eixoSelect.classList.replace('bg-slate-50', 'bg-white');
+                } else {
+                    eixoSelect.disabled = true;
+                }
+            },
+            pesquisar() {
+                const nivel = document.getElementById('bncc-nivel').value;
+                if (!nivel) return utils.showToast("Selecione o Nível de Ensino.", "warning");
+                const compSel = document.getElementById('bncc-componente').value;
+                const eixoSel = document.getElementById('bncc-eixo').value;
+                const anoSel = document.getElementById('bncc-ano').value;
+                if (this.filtrosVisiveisMobile) this.toggleFiltrosMobile();
+                const listaHabilidades = this._normalizarDados(this.dataCache[nivel], nivel);
+                const resultados = listaHabilidades.filter(item => {
+                    if (compSel && compSel !== "Todos" && item.componente !== compSel) return false;
+                    if (eixoSel && eixoSel !== "Todos os Eixos" && item.eixo !== eixoSel) return false;
+                    if (anoSel && anoSel !== "Todas") {
+                        const anoItem = (item.ano || "").toLowerCase();
+                        if (nivel === "Ensino Médio" && (anoItem.includes("1ª, 2ª e 3ª") || anoItem.includes("1, 2 e 3"))) return true;
+                        if (!anoItem.includes(anoSel.toLowerCase())) return false;
+                    }
+                    return true;
+                });
+                resultados.sort((a, b) => a.codigo.localeCompare(b.codigo, undefined, { numeric: true, sensitivity: 'base' }));
+                this.renderCards(resultados.slice(0, 100));
+            },
+            renderCards(data) {
+                const container = document.getElementById('bncc-resultados');
+                if (data.length === 0) {
+                    container.innerHTML = `
+                        <div class="h-full flex flex-col items-center justify-center text-slate-400 py-20">
+                            <i class="fas fa-search-minus text-5xl text-slate-200 mb-4"></i>
+                            <h4 class="font-bold text-slate-600 text-lg">Nenhuma habilidade encontrada</h4>
+                            <p class="text-sm mt-1">Tente ajustar os filtros ou o termo de busca.</p>
+                        </div>`;
+                    return;
+                }
+                container.innerHTML = data.map(item => {
+                    const cor = this._getCor(item.componente);
+                    const btnHtml = `<button onclick="bnccApp.copiar('${item.codigo}', '${utils.escapeHTML(item.descricao).replace(/'/g, "\\'")}')" class="bg-white border border-slate-200 text-slate-400 hover:text-primary hover:border-primary hover:bg-slate-50 transition-all p-3 rounded-xl shadow-sm hover:shadow group" title="Copiar habilidade">
+                                        <i class="far fa-copy text-lg group-active:scale-90 transition-transform"></i>
+                                    </button>`;
+                    return `
+                        <div class="bg-white p-6 rounded-2xl border border-slate-200 border-l-[6px] hover:shadow-lg transition-all animate-slideIn flex flex-col md:flex-row gap-4 justify-between items-start" style="border-left-color: ${cor};">
+                            <div class="flex-1">
+                                <div class="flex flex-wrap items-center gap-2 mb-3">
+                                    <span class="text-white font-black text-xs px-2.5 py-1 rounded shadow-sm tracking-widest uppercase" style="background-color: ${cor};">${item.codigo}</span>
+                                    <span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded uppercase tracking-wider">${utils.escapeHTML(item.componente || 'Geral')}</span>
+                                    <span class="text-[10px] font-bold text-slate-400 border border-slate-100 px-2 py-1 rounded uppercase tracking-wider">${utils.escapeHTML(item.ano || 'Vários Anos')}</span>
+                                    ${item.eixo && item.eixo !== item.componente ? `<span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">${utils.escapeHTML(item.eixo)}</span>` : ''}
+                                </div>
+                                <p class="text-slate-700 leading-relaxed font-medium">${utils.escapeHTML(item.descricao)}</p>
+                                ${item.objeto_conhecimento ? `
+                                <div class="mt-4 pt-4 border-t border-slate-50 flex items-start gap-2">
+                                    <i class="fas fa-lightbulb text-amber-400 mt-0.5"></i>
+                                    <span class="text-sm text-slate-500 font-medium italic">${utils.escapeHTML(item.objeto_conhecimento)}</span>
+                                </div>` : ''}
+                            </div>
+                            <div class="shrink-0 flex items-center justify-center mt-4 md:mt-0 w-full md:w-auto border-t md:border-t-0 border-slate-100 pt-4 md:pt-0">
+                                ${btnHtml}
+                            </div>
+                        </div>`;
+                }).join('');
+            },
+            toggleFiltrosMobile() {
+                const sidebar = document.getElementById('bncc-sidebar');
+                this.filtrosVisiveisMobile = !this.filtrosVisiveisMobile;
+                sidebar.classList.toggle('hidden', !this.filtrosVisiveisMobile);
+                sidebar.classList.toggle('flex', this.filtrosVisiveisMobile);
+            },
+            limparFiltros() {
+                document.getElementById('bncc-nivel').value = "";
+                document.getElementById('bncc-busca-global').value = "";
+                this.updateFiltros("");
+                document.getElementById('bncc-resultados').innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-slate-400 opacity-60 py-20">
+                        <i class="fas fa-broom text-5xl mb-4"></i>
+                        <p class="font-bold text-lg">Filtros limpos.</p>
+                    </div>`;
+            },
+            copiar(codigo, descricao) {
+                navigator.clipboard.writeText(`${codigo} - ${descricao}`).then(() => {
+                    utils.showToast(`Código ${codigo} copiado!`);
+                });
+            }
+        };
+        document.addEventListener('DOMContentLoaded', () => {
+            bnccApp.init();
+        });
+    </script>
+</body>
+
+</html>
