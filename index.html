@@ -315,8 +315,12 @@
                             (area.anos || []).forEach(anoObj => {
                                 (anoObj.habilidades || []).forEach(hab => {
                                     lista.push({
-                                        codigo: hab.codigo, descricao: hab.descricao, componente: comp.nome,
-                                        eixo: area.nome, ano: anoObj.ano, objeto_conhecimento: hab.objetos_de_conhecimento,
+                                        codigo: hab.codigo,
+                                        descricao: hab.descricao,
+                                        componente: comp.nome,
+                                        eixo: hab.unidade_tematica || area.nome,
+                                        ano: anoObj.ano,
+                                        objeto_conhecimento: hab.objetos_de_conhecimento,
                                         cor: this._getCor(comp.nome) || this._getCor(area.nome)
                                     });
                                 });
@@ -372,17 +376,18 @@
                 const eixoSelect = document.getElementById('bncc-eixo');
                 eixoSelect.innerHTML = '<option value="">Todos os Eixos</option>';
                 if (!compSelecionado || compSelecionado === "Todos" || nivel === "Educação Infantil") {
-                    eixoSelect.disabled = true; eixoSelect.classList.replace('bg-white', 'bg-slate-50');
+                    eixoSelect.disabled = true;
+                    eixoSelect.classList.replace('bg-white', 'bg-slate-50');
                     return;
                 }
-                const dados = this.dataCache[nivel];
-                const comps = dados.componentes || (Array.isArray(dados) ? dados : []);
-                const compObj = comps.find(c => c.nome === compSelecionado);
-                const listaEixos = compObj ? (compObj.unidades_tematicas || compObj.eixos_tematicos || compObj.areas_conhecimento || []) : [];
-                const eixosEncontrados = listaEixos.map(e => e.nome);
+                const habilidadesNormalizadas = this._normalizarDados(this.dataCache[nivel], nivel);
+                const habilidadesDoComponente = habilidadesNormalizadas.filter(h => h.componente === compSelecionado);
+                const eixosEncontrados = [...new Set(habilidadesDoComponente.map(h => h.eixo).filter(Boolean))];
                 if (eixosEncontrados.length > 0) {
-                    eixoSelect.innerHTML = `<option value="">Todos os Eixos</option>` + eixosEncontrados.map(e => `<option value="${utils.escapeHTML(e)}">${utils.escapeHTML(e)}</option>`).join('');
-                    eixoSelect.disabled = false; eixoSelect.classList.replace('bg-slate-50', 'bg-white');
+                    eixoSelect.innerHTML = `<option value="">Todos os Eixos</option>` +
+                        eixosEncontrados.map(e => `<option value="${utils.escapeHTML(e)}">${utils.escapeHTML(e)}</option>`).join('');
+                    eixoSelect.disabled = false;
+                    eixoSelect.classList.replace('bg-slate-50', 'bg-white');
                 } else {
                     eixoSelect.disabled = true;
                 }
